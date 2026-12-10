@@ -2,24 +2,167 @@
 
 Do the speedy thing 😮‍💨
 
-## Getting Started
-Let's get started...
-Follow the steps below:
+`speedy` is an internet speed test for your terminal. It finds the fastest
+nearby speedtest.net server, then measures your download, upload and ping on a
+live speedometer, and tells you which network you are on.
 
-1. ```shell
-   git clone https://github.com/mwala-zm/speed.git
-   ```
-   cd to the cloned repo
-   Open virtual environment using the command below.
-2. ```shell
-    pipenv shell
-    ```
-   Install dependencies.
-3. ```shell
-    pipenv install
-    ```
-   To run the app.
-4. ```shell
-    python app.py
-    ```
+```
+SPEED                             by Mwala Mulenga · mwalamulenga.com
+
+⠀⠀⠀⠀⠀⠀⠀⠀⠀⢀⣠⣤⣶⣶⣿⣿⣿⣿⣿⣿⣶⣶⣤⣄⡀⠀⠀⠀⠀⠀⠀⠀⠀⠀    PING
+⠀⠀⠀⠀⠀⠀⢀⣤⣾⣿⡿⠟⠋⠉⠁⠀⠀⡆⠀⠈⠉⠙⠻⢿⣿⣷⣤⡀⠀⠀⠀⠀⠀⠀    50.1 ms
+⠀⠀⠀⠀⢀⣴⣿⡿⠛⠳⡀⠀⠀⠀⠀⠀100⠀⠀⠀⠀⢀⠞⠛⢿⣿⣦⡀⠀⠀⠀⠀
+⠀⠀⠀⣠⣿⣿⠋⠀⠀⠀50⠀⠀⠀⠀⠀⢰⠀⠀⠀250⠀⠀⠀⠙⣿⣿⣄⠀⠀⠀    ↓ DOWNLOAD          Mbps
+⠀⠀⣰⣿⡿⠁⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⢸⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠈⢿⣿⣆⠀⠀     ▄  ▄▄▄ ▄▄▄    ▄  ▄▄▄
+⠀⢠⣿⡿⠱⠄10⠀⠀⠀⠀⠀⠀⠀⠀⢠⣧⠀⠀⠀⠀⠀⠀⠀500⠠⠎⢿⣿⡄⠀    ▀█  ▄▄█ █ █   ▀█  ▄▄█
+⠀⣼⣿⠇⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⢸⣿⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠸⣿⣧⠀    ▄█▄ █▄▄ █▄█ ▄ ▄█▄ ▄▄█
+⠀⣿⣿⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⣸⣿⡀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⣿⣿⠀    ▁▁▅▇████████████
+⠀⣿⣿⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠻⠿⠃⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⣿⣿⠀
+⠀⢻⣿⡖⠋⠀5⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀750⠙⢲⣿⡟⠀    ↑ UPLOAD            Mbps
+⠀⠘⣿⣷⡀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⢀⣾⣿⠃⠀
+⠀⠀⠹⣿⣷⡀⠀⠀⠀0⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀1000⠀⠀⢀⣾⣿⠏⠀⠀    —
+⠀⠀⠀⠙⣿⣿⣄⡠⠂⠀⠀⠀⠀DOWNLOAD⠀⠀⠀⠀⠐⢄⣠⣿⣿⠋⠀⠀⠀
+⠀⠀⠀⠀⠈⠻⠋⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠙⠟⠁⠀⠀⠀⠀
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━─────────────────────
+
+Network  Example Net  203.0.113.7
+Server   Telone  Harare, Zimbabwe
+
+● Measuring download speed..                            q quit
+```
+
+## Features
+
+- **Live speedometer.** A dial whose needle follows the measurement as it
+  happens, with large readouts and a speed graph for download and upload.
+- **Your network.** Shows the ISP and public IP address the test ran from.
+- **Best server, automatically.** Probes the nearest servers and uses the one
+  with the lowest latency.
+- **Script friendly.** Prints plain text when piped, so it works in scripts and
+  cron jobs.
+- **One small binary.** Written in Zig with no dependencies beyond the standard
+  library.
+
+## Install
+
+### Homebrew (macOS and Linux)
+
+```shell
+brew tap mwala-zm/speed https://github.com/mwala-zm/speed
+brew install --HEAD mwala-zm/speed/speedy
+```
+
+This builds from source, and Homebrew installs Zig for the build if you don't
+have it.
+
+### Install script (macOS and Linux)
+
+```shell
+curl -fsSL https://raw.githubusercontent.com/mwala-zm/speed/main/install.sh | sh
+```
+
+This downloads the latest prebuilt binary, verifies its checksum and puts it in
+`~/.local/bin`. Set `SPEEDY_INSTALL_DIR` to install somewhere else.
+
+### From source
+
+You need [Zig](https://ziglang.org/download/) 0.17.1 or newer.
+
+```shell
+git clone https://github.com/mwala-zm/speed.git
+cd speed
+zig build -Doptimize=ReleaseSafe
+./zig-out/bin/speedy
+```
+
+Windows is not supported.
+
+## Usage
+
+```shell
+speedy
+```
+
+A test takes about 20 seconds. The interface needs a window of at least 62
+columns by 23 rows.
+
+| Key | Action |
+| --- | --- |
+| `r` | Run the test again, once one has finished |
+| `q` | Quit. The last result stays in your terminal |
+
+### Options
+
+| Option | Effect |
+| --- | --- |
+| `--plain` | Print plain text instead of the full-screen interface |
+| `--version` | Print the version |
+| `--help` | Print usage |
+
+### Plain output
+
+When the output is piped or redirected, or with `--plain`, `speedy` skips the
+interface. Progress messages go to stderr and the results go to stdout:
+
+```console
+$ speedy --plain
+Finding the best server...
+Measuring download speed...
+Measuring upload speed...
+
+Download: 219.55 Mbps (27.44 MB/s) | Upload: 26.65 Mbps (3.33 MB/s) | Ping: 48.89 ms
+--------------------------------------------------------------------------------
+NETWORK: Example Net | IP: 203.0.113.7 | COUNTRY: ZM
+SERVER: speedtest2.telone.co.zw:8080 | SPONSOR: Telone | LOCATION: Harare, Zimbabwe
+--------------------------------------------------------------------------------
+```
+
+The exit code is 0 on success and 1 if the test could not be completed.
+
+## How it works
+
+1. **Network.** Asks speedtest.net how it sees you, which gives your ISP and
+   public IP address.
+2. **Server.** Fetches the nearest servers and times a small request to the
+   five closest. The fastest to answer is used, and that time is your ping.
+3. **Download.** Pulls data over four parallel connections for about 8
+   seconds. The first 1.5 seconds are a warm-up and are not counted.
+4. **Upload.** Sends data the same way.
+
+Good to know:
+
+- The network name comes from speedtest.net's database of who owns each IP
+  address. On a VPN it shows the VPN provider, and it can be out of date for
+  providers that use addresses registered to another company.
+- Results vary from run to run with network conditions, as with any speed
+  test.
+- The dial tops out at 1000 Mbps. Faster connections pin the needle, but the
+  numbers stay accurate.
+
+## Development
+
+```shell
+zig build run    # build and run
+zig build test   # unit tests
+zig fmt src      # format
+```
+
+| File | Contents |
+| --- | --- |
+| `src/main.zig` | Command-line options and plain output |
+| `src/speedtest.zig` | The speed test itself |
+| `src/Session.zig` | Runs a test in the background |
+| `src/tui.zig` | The full-screen interface |
+
+### Releasing
+
+Bump `version` in `build.zig.zon`, then push a matching tag such as `v1.0.0`.
+The release workflow builds the macOS and Linux binaries that the install
+script downloads.
+
+## Author
+
+Made by Mwala Mulenga — [mwalamulenga.com](https://mwalamulenga.com)
+
 Have fun
