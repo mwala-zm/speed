@@ -1,0 +1,21 @@
+# Template for the .deb, .rpm and .apk packages, built with nfpm.
+# packaging/build-release.sh fills in the @PLACEHOLDERS@.
+name: speedy
+arch: "@NFPM_ARCH@"
+platform: linux
+version: "@VERSION@"
+section: net
+priority: optional
+maintainer: Mwala Mulenga <https://mwalamulenga.com>
+vendor: Mwala Mulenga
+homepage: https://github.com/mwala-zm/speed
+license: "@LICENSE@"
+description: |
+  Internet speed test for the terminal, with a live speedometer.
+  Finds the fastest nearby speedtest.net server, then measures download,
+  upload and ping.
+contents:
+  - src: "@BINARY@"
+    dst: /usr/bin/speedy
+    file_info:
+      mode: 0755

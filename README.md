@@ -7,7 +7,7 @@ nearby speedtest.net server, then measures your download, upload and ping on a
 live speedometer, and tells you which network you are on.
 
 ```
-SPEED                             by Mwala Mulenga · mwalamulenga.com
+SPEED  internet speed test
 
 ⠀⠀⠀⠀⠀⠀⠀⠀⠀⢀⣠⣤⣶⣶⣿⣿⣿⣿⣿⣿⣶⣶⣤⣄⡀⠀⠀⠀⠀⠀⠀⠀⠀⠀    PING
 ⠀⠀⠀⠀⠀⠀⢀⣤⣾⣿⡿⠟⠋⠉⠁⠀⠀⡆⠀⠈⠉⠙⠻⢿⣿⣷⣤⡀⠀⠀⠀⠀⠀⠀    50.1 ms
@@ -65,6 +65,44 @@ curl -fsSL https://raw.githubusercontent.com/mwala-zm/speed/main/install.sh | sh
 This downloads the latest prebuilt binary, verifies its checksum and puts it in
 `~/.local/bin`. Set `SPEEDY_INSTALL_DIR` to install somewhere else.
 
+### Arch Linux (AUR)
+
+```shell
+yay -S speedy-bin    # prebuilt binary
+yay -S speedy-git    # or build the latest commit
+```
+
+### Debian, Ubuntu, Fedora, Alpine
+
+Download the package for your system from the
+[latest release](https://github.com/mwala-zm/speed/releases/latest), then:
+
+```shell
+sudo apt install ./speedy_*_amd64.deb                # Debian, Ubuntu
+sudo dnf install ./speedy-*.x86_64.rpm               # Fedora, RHEL
+sudo apk add --allow-untrusted ./speedy_*_x86_64.apk # Alpine
+```
+
+Packages for ARM (`arm64`, `aarch64`) are on the same page.
+
+### Nix
+
+```shell
+nix run github:mwala-zm/speed            # run without installing
+nix profile install github:mwala-zm/speed
+```
+
+### Windows
+
+```powershell
+choco install speedy                 # Chocolatey
+winget install MwalaMulenga.Speedy   # winget
+```
+
+Or download `speedy-windows-x86_64.zip` from the
+[latest release](https://github.com/mwala-zm/speed/releases/latest). Use
+Windows Terminal for the full-screen interface.
+
 ### From source
 
 You need [Zig](https://ziglang.org/download/) 0.17.1 or newer.
@@ -75,8 +113,6 @@ cd speed
 zig build -Doptimize=ReleaseSafe
 ./zig-out/bin/speedy
 ```
-
-Windows is not supported.
 
 ## Usage
 
@@ -154,15 +190,14 @@ zig fmt src      # format
 | `src/speedtest.zig` | The speed test itself |
 | `src/Session.zig` | Runs a test in the background |
 | `src/tui.zig` | The full-screen interface |
+| `src/terminal.zig` | Raw mode, key input and window size, per platform |
+| `packaging/` | Package definitions and the release build script |
 
 ### Releasing
 
 Bump `version` in `build.zig.zon`, then push a matching tag such as `v1.0.0`.
-The release workflow builds the macOS and Linux binaries that the install
-script downloads.
-
-## Author
-
-Made by Mwala Mulenga — [mwalamulenga.com](https://mwalamulenga.com)
+The release workflow builds the binaries and packages for every platform and
+publishes them as a GitHub release. See [packaging/README.md](packaging/README.md)
+for how to submit a release to the AUR, Chocolatey and winget.
 
 Have fun

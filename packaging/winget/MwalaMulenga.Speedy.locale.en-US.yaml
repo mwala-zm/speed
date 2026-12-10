@@ -1,0 +1,17 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.6.0.schema.json
+PackageIdentifier: MwalaMulenga.Speedy
+PackageVersion: @VERSION@
+PackageLocale: en-US
+Publisher: Mwala Mulenga
+PublisherUrl: https://mwalamulenga.com
+PackageName: speedy
+PackageUrl: https://github.com/mwala-zm/speed
+License: @LICENSE@
+ShortDescription: Internet speed test for the terminal, with a live speedometer
+Tags:
+  - cli
+  - network
+  - speedtest
+  - terminal
+ManifestType: defaultLocale
+ManifestVersion: 1.6.0

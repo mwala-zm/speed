@@ -12,13 +12,31 @@ const tui = @import("tui.zig");
 
 const version = @import("build_options").version;
 
-const color = struct {
-    const reset = "\x1b[0m";
-    const green = "\x1b[32m";
-    const cyan = "\x1b[36m";
-    const yellow = "\x1b[33m";
-    const magenta = "\x1b[35m";
-    const red = "\x1b[31m";
+/// Color escape codes, or empty strings for output that is not a terminal
+/// (a file or a pipe should receive clean text).
+const Colors = struct {
+    reset: []const u8 = "",
+    green: []const u8 = "",
+    cyan: []const u8 = "",
+    yellow: []const u8 = "",
+    magenta: []const u8 = "",
+    red: []const u8 = "",
+
+    const on: Colors = .{
+        .reset = "\x1b[0m",
+        .green = "\x1b[32m",
+        .cyan = "\x1b[36m",
+        .yellow = "\x1b[33m",
+        .magenta = "\x1b[35m",
+        .red = "\x1b[31m",
+    };
+
+    fn detect(file: Io.File, io: Io) Colors {
+        // Windows consoles only interpret escape codes once asked to.
+        file.enableAnsiEscapeCodes(io) catch {};
+        const supported = file.supportsAnsiEscapeCodes(io) catch false;
+        return if (supported) .on else .{};
+    }
 };
 
 pub fn main(init: std.process.Init) !u8 {
@@ -32,7 +50,7 @@ pub fn main(init: std.process.Init) !u8 {
         } else if (std.mem.eql(u8, arg, "--version")) {
             var buffer: [64]u8 = undefined;
             var stdout: Io.File.Writer = .init(.stdout(), io, &buffer);
-            try stdout.interface.print("speedy {s}\nby {s} (https://{s})\n", .{ version, tui.author, tui.website });
+            try stdout.interface.print("speedy {s}\n", .{version});
             try stdout.interface.flush();
             return 0;
         } else {
@@ -46,9 +64,7 @@ pub fn main(init: std.process.Init) !u8 {
                 \\             (the default when output is not a terminal)
                 \\  --version  print the version and exit
                 \\
-                \\By {s} (https://{s})
-                \\
-            , .{ tui.author, tui.website });
+            , .{});
             return if (help) 0 else 2;
         }
     }
@@ -58,6 +74,8 @@ pub fn main(init: std.process.Init) !u8 {
 
     var buffer: [1024]u8 = undefined;
     var stdout: Io.File.Writer = .init(.stdout(), io, &buffer);
+    const out_colors: Colors = .detect(.stdout(), io);
+    const err_colors: Colors = .detect(.stderr(), io);
 
     const interactive = !plain and try Io.File.stdin().isTty(io) and try Io.File.stdout().isTty(io);
     if (interactive) {
@@ -65,25 +83,25 @@ pub fn main(init: std.process.Init) !u8 {
         const colorterm = init.environ_map.get("COLORTERM") orelse "";
         const truecolor = std.mem.eql(u8, colorterm, "truecolor") or std.mem.eql(u8, colorterm, "24bit");
         if (try tui.run(&session, truecolor)) |result| {
-            try printResult(&stdout.interface, result);
+            try printResult(&stdout.interface, result, out_colors);
             try stdout.interface.flush();
         }
         return 0;
     }
 
     try session.start();
-    const result = runPlain(&session) catch |err| {
-        std.debug.print("{s}{s}{s}\n", .{ color.red, speedtest.describe(err), color.reset });
+    const result = runPlain(&session, err_colors) catch |err| {
+        std.debug.print("{s}{s}{s}\n", .{ err_colors.red, speedtest.describe(err), err_colors.reset });
         return 1;
     };
-    try printResult(&stdout.interface, result);
+    try printResult(&stdout.interface, result, out_colors);
     try stdout.interface.flush();
     return 0;
 }
 
 /// Runs one test, reporting each phase on stderr as it begins so that
 /// stdout carries only the results.
-fn runPlain(session: *Session) speedtest.Error!speedtest.Result {
+fn runPlain(session: *Session, color: Colors) speedtest.Error!speedtest.Result {
     var announced: ?speedtest.Phase = null;
     while (true) {
         const phase = session.progress.phase.load(.acquire);
@@ -102,7 +120,7 @@ fn runPlain(session: *Session) speedtest.Error!speedtest.Result {
     }
 }
 
-fn printResult(w: *Io.Writer, r: speedtest.Result) Io.Writer.Error!void {
+fn printResult(w: *Io.Writer, r: speedtest.Result, color: Colors) Io.Writer.Error!void {
     const rule_bytes: [80]u8 = @splat('-');
     const rule: []const u8 = &rule_bytes;
     try w.print("\n{s}Download: {d:.2} Mbps ({d:.2} MB/s) | Upload: {d:.2} Mbps ({d:.2} MB/s) | Ping: {d:.2} ms{s}\n", .{

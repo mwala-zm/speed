@@ -3,13 +3,11 @@
 
 const std = @import("std");
 const Io = std.Io;
-const posix = std.posix;
 
 const speedtest = @import("speedtest.zig");
 const Session = @import("Session.zig");
-
-pub const author = "Mwala Mulenga";
-pub const website = "mwalamulenga.com";
+const Terminal = @import("terminal.zig").Terminal;
+const Size = @import("terminal.zig").Size;
 
 const frame_interval: Io.Duration = .fromMilliseconds(33);
 
@@ -122,19 +120,8 @@ fn nearest256(c: Rgb) u8 {
 pub fn run(session: *Session, truecolor: bool) !?speedtest.Result {
     const io = session.io;
 
-    const original = try posix.tcgetattr(posix.STDIN_FILENO);
-    var raw = original;
-    raw.lflag.ECHO = false;
-    raw.lflag.ICANON = false;
-    raw.lflag.ISIG = false;
-    raw.lflag.IEXTEN = false;
-    raw.iflag.IXON = false;
-    raw.iflag.ICRNL = false;
-    // Reads return immediately, with zero bytes when no key is waiting.
-    raw.cc[@backingInt(posix.V.MIN)] = 0;
-    raw.cc[@backingInt(posix.V.TIME)] = 0;
-    try posix.tcsetattr(posix.STDIN_FILENO, .FLUSH, raw);
-    defer posix.tcsetattr(posix.STDIN_FILENO, .FLUSH, original) catch {};
+    var terminal: Terminal = try .enter();
+    defer terminal.leave();
 
     var buffer: [64 * 1024]u8 = undefined;
     var stdout: Io.File.Writer = .init(.stdout(), io, &buffer);
@@ -156,9 +143,8 @@ pub fn run(session: *Session, truecolor: bool) !?speedtest.Result {
 
     while (true) {
         var keys: [16]u8 = undefined;
-        const n = posix.read(posix.STDIN_FILENO, &keys) catch 0;
-        for (keys[0..n]) |key| switch (key) {
-            // 3 is Ctrl-C, which arrives as a byte because ISIG is off.
+        for (terminal.readKeys(&keys)) |key| switch (key) {
+            // 3 is Ctrl-C, which arrives as a byte in raw mode.
             'q', 'Q', 3 => return ui.result,
             'r', 'R' => if (ui.outcome != .running) {
                 ui = .{ .session = session };
@@ -167,7 +153,7 @@ pub fn run(session: *Session, truecolor: bool) !?speedtest.Result {
             else => {},
         };
 
-        const size = windowSize(io);
+        const size: Size = terminal.size(io) orelse .{ .cols = 80, .rows = 24 };
         if (size.cols != last_size.cols or size.rows != last_size.rows) {
             // The window was resized: start from a clean slate.
             try w.writeAll("\x1b[2J");
@@ -188,20 +174,6 @@ pub fn run(session: *Session, truecolor: bool) !?speedtest.Result {
         try w.flush();
         try io.sleep(frame_interval, .awake);
     }
-}
-
-const Size = struct { cols: usize, rows: usize };
-
-fn windowSize(io: Io) Size {
-    var winsize: posix.winsize = .{ .row = 0, .col = 0, .xpixel = 0, .ypixel = 0 };
-    const fallback: Size = .{ .cols = 80, .rows = 24 };
-    const result = io.operate(.{ .device_io_control = .{
-        .file = .stdout(),
-        .code = posix.T.IOCGWINSZ,
-        .arg = &winsize,
-    } }) catch return fallback;
-    if (result.device_io_control < 0 or winsize.col == 0 or winsize.row == 0) return fallback;
-    return .{ .cols = winsize.col, .rows = winsize.row };
 }
 
 const History = struct {
@@ -287,12 +259,7 @@ const Ui = struct {
         try w.writeAll(bold);
         try screen.text(palette.text, "SPEED");
         try w.writeAll(reset);
-        // The credit is right-aligned. The "·" is two bytes but one column.
-        const credit = "by " ++ author ++ " · " ++ website;
-        try screen.spaces(width - "SPEED".len - (credit.len - 1));
-        try screen.text(palette.faint, "by ");
-        try screen.text(palette.muted, author);
-        try screen.text(palette.faint, " · " ++ website);
+        try screen.text(palette.faint, "  internet speed test");
         try screen.end();
         try screen.blank();
 

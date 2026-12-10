@@ -1,0 +1,14 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.6.0.schema.json
+PackageIdentifier: MwalaMulenga.Speedy
+PackageVersion: @VERSION@
+InstallerType: zip
+NestedInstallerType: portable
+NestedInstallerFiles:
+  - RelativeFilePath: speedy.exe
+    PortableCommandAlias: speedy
+Installers:
+  - Architecture: x64
+    InstallerUrl: @BASE_URL@/speedy-windows-x86_64.zip
+    InstallerSha256: @SHA256_WINDOWS_X86_64_UPPER@
+ManifestType: installer
+ManifestVersion: 1.6.0

@@ -1,5 +1,6 @@
-# Builds release binaries and attaches them to a GitHub release whenever a
-# version tag (for example v1.0.0) is pushed.
+# Builds, smoke-tests and publishes a release whenever a version tag
+# (for example v1.0.0) is pushed. The tag must match the version in
+# build.zig.zon.
 name: release
 
 on:
@@ -9,8 +10,11 @@ on:
 permissions:
   contents: write
 
+env:
+  NFPM_VERSION: 2.49.1
+
 jobs:
-  release:
+  build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -19,26 +23,97 @@ jobs:
         with:
           version: 0.17.1
 
+      - name: Check that the tag matches the version
+        run: |
+          version=$(sed -n 's/.*\.version = "\(.*\)".*/\1/p' build.zig.zon)
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "Tag $GITHUB_REF_NAME does not match build.zig.zon version $version" >&2
+            exit 1
+          fi
+
+      - name: Install nfpm
+        run: |
+          curl -fsSL -o nfpm.deb "https://github.com/goreleaser/nfpm/releases/download/v${NFPM_VERSION}/nfpm_${NFPM_VERSION}_amd64.deb"
+          sudo dpkg -i nfpm.deb
+
       - name: Test
         run: zig build test
 
-      - name: Build
-        run: |
-          mkdir dist
-          for target in x86_64-linux-musl aarch64-linux-musl x86_64-macos aarch64-macos; do
-            zig build -Dtarget="$target" -Doptimize=ReleaseSafe --prefix "out/$target"
-            # Asset names use the same OS and architecture words as `uname`.
-            case "$target" in
-              x86_64-linux-musl) name=speedy-linux-x86_64 ;;
-              aarch64-linux-musl) name=speedy-linux-aarch64 ;;
-              x86_64-macos) name=speedy-darwin-x86_64 ;;
-              aarch64-macos) name=speedy-darwin-arm64 ;;
-            esac
-            tar -czf "dist/$name.tar.gz" -C "out/$target/bin" speedy
-          done
-          cd dist && sha256sum *.tar.gz > checksums.txt
+      - name: Build binaries, packages and manifests
+        run: packaging/build-release.sh
 
-      - name: Publish
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist
+
+  # Run each platform's binary once before anything is published.
+  smoke:
+    needs: build
+    strategy:
+      matrix:
+        include:
+          - os: ubuntu-latest
+            archive: speedy-linux-x86_64.tar.gz
+          - os: macos-latest
+            archive: speedy-darwin-arm64.tar.gz
+          - os: windows-latest
+            archive: speedy-windows-x86_64.zip
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+
+      - name: Run the binary
+        shell: bash
+        run: |
+          mkdir bin
+          case "${{ matrix.archive }}" in
+            *.zip) unzip -q "dist/release/${{ matrix.archive }}" -d bin ;;
+            *) tar -xzf "dist/release/${{ matrix.archive }}" -C bin ;;
+          esac
+          ./bin/speedy --version
+          ./bin/speedy --help
+
+      # A real test needs the speed test servers to be reachable from the
+      # runner, so a failure here is reported but does not block the release.
+      - name: Run a speed test
+        continue-on-error: true
+        shell: bash
+        run: ./bin/speedy --plain
+
+      - name: Install the .deb package
+        if: runner.os == 'Linux'
+        run: |
+          sudo dpkg -i dist/release/speedy_*_amd64.deb
+          speedy --version
+
+      - name: Build the Chocolatey package
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          choco pack dist/manifests/chocolatey/speedy.nuspec --outputdirectory dist/manifests/chocolatey
+
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Windows'
+        with:
+          name: chocolatey
+          path: dist/manifests/chocolatey/*.nupkg
+
+  publish:
+    needs: smoke
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+
+      - name: Publish the GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --generate-notes
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tar -czf speedy-package-manifests.tar.gz -C dist manifests
+          gh release create "$GITHUB_REF_NAME" \
+            dist/release/* chocolatey/*.nupkg speedy-package-manifests.tar.gz \
+            --title "$GITHUB_REF_NAME" --generate-notes

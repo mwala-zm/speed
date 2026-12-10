@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://schemas.microsoft.com/packaging/2015/06/nuspec.xsd">
+  <metadata>
+    <id>speedy</id>
+    <version>@VERSION@</version>
+    <title>speedy</title>
+    <authors>Mwala Mulenga</authors>
+    <owners>Mwala Mulenga</owners>
+    <projectUrl>https://github.com/mwala-zm/speed</projectUrl>
+    <packageSourceUrl>https://github.com/mwala-zm/speed/tree/main/packaging/chocolatey</packageSourceUrl>
+    <projectSourceUrl>https://github.com/mwala-zm/speed</projectSourceUrl>
+    <bugTrackerUrl>https://github.com/mwala-zm/speed/issues</bugTrackerUrl>
+    <requireLicenseAcceptance>false</requireLicenseAcceptance>
+    <tags>speedtest network cli terminal tui</tags>
+    <summary>Internet speed test for the terminal, with a live speedometer</summary>
+    <description>speedy finds the fastest nearby speedtest.net server, then measures your download, upload and ping on a live speedometer, and tells you which network you are on.</description>
+    <releaseNotes>https://github.com/mwala-zm/speed/releases/tag/v@VERSION@</releaseNotes>
+  </metadata>
+  <files>
+    <file src="tools\**" target="tools" />
+  </files>
+</package>

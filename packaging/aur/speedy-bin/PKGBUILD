@@ -1,0 +1,21 @@
+# Maintainer: Mwala Mulenga <https://mwalamulenga.com>
+#
+# Installs the prebuilt speedy binary from a GitHub release.
+
+pkgname=speedy-bin
+pkgver=@VERSION@
+pkgrel=1
+pkgdesc="Internet speed test for the terminal, with a live speedometer"
+arch=('x86_64' 'aarch64')
+url="https://github.com/mwala-zm/speed"
+license=('@LICENSE@')
+provides=('speedy')
+conflicts=('speedy' 'speedy-git')
+source_x86_64=("speedy-$pkgver-x86_64.tar.gz::@BASE_URL@/speedy-linux-x86_64.tar.gz")
+source_aarch64=("speedy-$pkgver-aarch64.tar.gz::@BASE_URL@/speedy-linux-aarch64.tar.gz")
+sha256sums_x86_64=('@SHA256_LINUX_X86_64@')
+sha256sums_aarch64=('@SHA256_LINUX_AARCH64@')
+
+package() {
+  install -Dm755 "$srcdir/speedy" "$pkgdir/usr/bin/speedy"
+}

@@ -1,0 +1,40 @@
+# Maintainer: Mwala Mulenga <https://mwalamulenga.com>
+#
+# Builds speedy from the latest commit on the main branch.
+
+pkgname=speedy-git
+pkgver=r1
+pkgrel=1
+pkgdesc="Internet speed test for the terminal, with a live speedometer"
+arch=('x86_64' 'aarch64')
+url="https://github.com/mwala-zm/speed"
+license=('@LICENSE@')
+makedepends=('git' 'zig>=0.17.1')
+provides=('speedy')
+conflicts=('speedy' 'speedy-bin')
+source=("speed::git+https://github.com/mwala-zm/speed.git#branch=main")
+sha256sums=('SKIP')
+
+pkgver() {
+  cd "$srcdir/speed"
+  # Use the latest version tag when there is one, otherwise count commits.
+  if git describe --long --tags --abbrev=7 >/dev/null 2>&1; then
+    git describe --long --tags --abbrev=7 | sed 's/^v//;s/\([^-]*-g\)/r\1/;s/-/./g'
+  else
+    printf "r%s.%s" "$(git rev-list --count HEAD)" "$(git rev-parse --short=7 HEAD)"
+  fi
+}
+
+build() {
+  cd "$srcdir/speed"
+  zig build -Doptimize=ReleaseSafe -Dcpu=baseline --prefix "$srcdir/out"
+}
+
+check() {
+  cd "$srcdir/speed"
+  zig build test
+}
+
+package() {
+  install -Dm755 "$srcdir/out/bin/speedy" "$pkgdir/usr/bin/speedy"
+}
