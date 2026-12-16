@@ -29,7 +29,7 @@ SPEED  internet speed test
 Network  Example Net  203.0.113.7
 Server   Telone  Harare, Zimbabwe
 
-● Measuring download speed..                            q quit
+● Measuring download speed..                   u MB/s   q quit
 ```
 
 ## Features
@@ -39,6 +39,9 @@ Server   Telone  Harare, Zimbabwe
 - **Your network.** Shows the ISP and public IP address the test ran from.
 - **Best server, automatically.** Probes the nearest servers and uses the one
   with the lowest latency.
+- **Run history.** Saves each result and shows how it compares with your
+  earlier runs on the same network.
+- **Mbps or MB/s.** Switch units at any time, even mid-test.
 - **Script friendly.** Prints plain text when piped, so it works in scripts and
   cron jobs.
 - **One small binary.** Written in Zig with no dependencies beyond the standard
@@ -126,6 +129,7 @@ columns by 23 rows.
 | Key | Action |
 | --- | --- |
 | `r` | Run the test again, once one has finished |
+| `u` | Switch between Mbps and MB/s |
 | `q` | Quit. The last result stays in your terminal |
 
 ### Options
@@ -133,13 +137,32 @@ columns by 23 rows.
 | Option | Effect |
 | --- | --- |
 | `--plain` | Print plain text instead of the full-screen interface |
+| `--bytes` | Show speeds in megabytes (MB/s) instead of megabits (Mbps) |
+| `--history` | List your latest 20 runs instead of running a test |
+| `--no-log` | Do not save this run to the history |
 | `--version` | Print the version |
 | `--help` | Print usage |
+
+### Run history
+
+Each completed test is added to a log on your computer, and compared with the
+median of your last 10 runs on the same network (ISP). `speedy --history` lists
+the latest runs, with times in UTC.
+
+The log has one JSON object per line, so it is easy to process with other
+tools. It records the time, speeds, ping, ISP and server, but not your IP
+address. Delete the file to clear your history.
+
+| Platform | Location |
+| --- | --- |
+| macOS, Linux | `~/.local/state/speedy/history.jsonl`, or under `$XDG_STATE_HOME` if set |
+| Windows | `%LOCALAPPDATA%\speedy\history.jsonl` |
 
 ### Plain output
 
 When the output is piped or redirected, or with `--plain`, `speedy` skips the
-interface. Progress messages go to stderr and the results go to stdout:
+interface. Progress messages and the comparison with earlier runs go to stderr,
+and the results go to stdout:
 
 ```console
 $ speedy --plain
@@ -189,6 +212,7 @@ zig fmt src      # format
 | `src/main.zig` | Command-line options and plain output |
 | `src/speedtest.zig` | The speed test itself |
 | `src/Session.zig` | Runs a test in the background |
+| `src/RunLog.zig` | Saves runs and compares them |
 | `src/tui.zig` | The full-screen interface |
 | `src/terminal.zig` | Raw mode, key input and window size, per platform |
 | `packaging/` | Package definitions and the release build script |

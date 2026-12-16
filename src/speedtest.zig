@@ -49,6 +49,33 @@ pub const Result = struct {
     network: ?Network,
 };
 
+/// The unit speeds are shown in. Measurements are always kept in Mbps.
+pub const Unit = enum {
+    megabits,
+    megabytes,
+
+    pub fn label(unit: Unit) []const u8 {
+        return switch (unit) {
+            .megabits => "Mbps",
+            .megabytes => "MB/s",
+        };
+    }
+
+    pub fn fromMbps(unit: Unit, speed: f64) f64 {
+        return switch (unit) {
+            .megabits => speed,
+            .megabytes => speed / 8,
+        };
+    }
+
+    pub fn other(unit: Unit) Unit {
+        return switch (unit) {
+            .megabits => .megabytes,
+            .megabytes => .megabits,
+        };
+    }
+};
+
 pub const Phase = enum(u8) { connecting, finding_server, download, upload, done };
 
 /// Live state of a running test, written by `run` and safe to read from

@@ -6,6 +6,7 @@ const Io = std.Io;
 
 const speedtest = @import("speedtest.zig");
 const Session = @import("Session.zig");
+const RunLog = @import("RunLog.zig");
 const Terminal = @import("terminal.zig").Terminal;
 const Size = @import("terminal.zig").Size;
 
@@ -115,9 +116,17 @@ fn nearest256(c: Rgb) u8 {
     return 16 + 36 * level.of(c.r) + 6 * level.of(c.g) + level.of(c.b);
 }
 
-/// Runs the interface until the user quits. Returns the last completed
-/// result, if any; its strings are owned by `session`.
-pub fn run(session: *Session, truecolor: bool) !?speedtest.Result {
+pub const Run = struct {
+    /// Its strings are owned by the session.
+    result: speedtest.Result,
+    report: RunLog.Report,
+    /// The unit that was selected when the user quit.
+    unit: speedtest.Unit,
+};
+
+/// Runs the interface until the user quits, recording each completed test in
+/// `log`. Returns the last completed test, if any.
+pub fn run(session: *Session, log: *const RunLog, truecolor: bool, unit: speedtest.Unit) !?Run {
     const io = session.io;
 
     var terminal: Terminal = try .enter();
@@ -137,7 +146,7 @@ pub fn run(session: *Session, truecolor: bool) !?speedtest.Result {
     }
 
     var screen: Screen = .{ .w = w, .truecolor = truecolor };
-    var ui: Ui = .{ .session = session };
+    var ui: Ui = .{ .session = session, .log = log, .unit = unit };
     var last_size: Size = .{ .cols = 0, .rows = 0 };
     try session.start();
 
@@ -145,9 +154,10 @@ pub fn run(session: *Session, truecolor: bool) !?speedtest.Result {
         var keys: [16]u8 = undefined;
         for (terminal.readKeys(&keys)) |key| switch (key) {
             // 3 is Ctrl-C, which arrives as a byte in raw mode.
-            'q', 'Q', 3 => return ui.result,
+            'q', 'Q', 3 => return if (ui.result) |result| .{ .result = result, .report = ui.report, .unit = ui.unit } else null,
+            'u', 'U' => ui.unit = ui.unit.other(),
             'r', 'R' => if (ui.outcome != .running) {
-                ui = .{ .session = session };
+                ui = .{ .session = session, .log = log, .unit = ui.unit };
                 try session.start();
             },
             else => {},
@@ -204,6 +214,8 @@ const History = struct {
 
 const Ui = struct {
     session: *Session,
+    log: *const RunLog,
+    unit: speedtest.Unit,
     frame: u64 = 0,
     /// Where the needle currently is, in Mbps. It eases toward the live
     /// measurement instead of jumping to it.
@@ -212,6 +224,7 @@ const Ui = struct {
     upload_history: History = .{},
     outcome: union(enum) { running, done, failed: speedtest.Error } = .running,
     result: ?speedtest.Result = null,
+    report: RunLog.Report = .{},
 
     fn update(ui: *Ui) void {
         ui.frame += 1;
@@ -221,6 +234,7 @@ const Ui = struct {
         if (ui.outcome == .running and ui.session.isFinished()) {
             if (ui.session.await()) |result| {
                 ui.result = result;
+                ui.report = ui.log.record(result);
                 ui.outcome = .done;
             } else |err| {
                 ui.outcome = .{ .failed = err };
@@ -265,7 +279,7 @@ const Ui = struct {
 
         // Dial on the left, readouts on the right.
         var gauge: Gauge = .{};
-        const needle_at = Gauge.fraction(ui.needle);
+        const needle_at = Gauge.fraction(ui.needle, ui.unit);
         if (measuring or ui.needle > 0.01) {
             gauge.drawArc(.{ .filled_to = needle_at });
         } else if (running) {
@@ -277,7 +291,7 @@ const Ui = struct {
         }
         gauge.drawTicks();
         gauge.drawNeedle(needle_at);
-        gauge.drawLabels();
+        gauge.drawLabels(ui.unit);
         if (running) switch (phase) {
             .download => gauge.drawCaption("DOWNLOAD"),
             .upload => gauge.drawCaption("UPLOAD"),
@@ -334,11 +348,25 @@ const Ui = struct {
         }
         try screen.end();
 
-        // A failure message gets the otherwise empty row above the status.
+        // A failure message, or how this run compares with earlier ones,
+        // gets the otherwise empty row above the status.
         try screen.begin();
         switch (ui.outcome) {
             .failed => |err| try screen.text(palette.red, brief(err)),
-            else => {},
+            .done => if (ui.report.failure != null) {
+                try screen.text(palette.red, "Could not update the run history.");
+            } else if (ui.report.comparison) |c| {
+                try change(screen, "↓ ", c.download);
+                try change(screen, "↑ ", c.upload);
+                try change(screen, "ping ", c.ping);
+                try screen.color(palette.faint);
+                if (c.runs == 1) {
+                    try w.writeAll("vs your last run");
+                } else {
+                    try w.print("vs median of last {d} runs", .{c.runs});
+                }
+            },
+            .running => {},
         }
         try screen.end();
 
@@ -375,8 +403,11 @@ const Ui = struct {
                 used += "Test failed".len;
             },
         }
-        const keys_len: usize = if (running) "q quit".len else "r run again   q quit".len;
+        const keys_len: usize = if (running) "u Mbps   q quit".len else "u Mbps   r run again   q quit".len;
         try screen.spaces(width - used - keys_len);
+        try screen.text(palette.text, "u ");
+        try screen.text(palette.muted, ui.unit.other().label());
+        try screen.spaces(3);
         if (!running) {
             try screen.text(palette.text, "r");
             try screen.text(palette.muted, " run again   ");
@@ -384,6 +415,13 @@ const Ui = struct {
         try screen.text(palette.text, "q");
         try screen.text(palette.muted, " quit");
         try w.writeAll(reset ++ "\x1b[K\x1b[J");
+    }
+
+    /// A labeled percentage change, such as "↓ +12%".
+    fn change(screen: *Screen, label: []const u8, percent: i64) Io.Writer.Error!void {
+        try screen.text(palette.muted, label);
+        try screen.color(palette.text);
+        try screen.w.print("{s}{d}%  ", .{ if (percent > 0) "+" else "", percent });
     }
 
     /// One row of the readout panel beside the dial.
@@ -402,11 +440,11 @@ const Ui = struct {
             } else {
                 try screen.text(palette.faint, "—");
             },
-            3 => try heading(screen, Theme.download, "↓ DOWNLOAD", "↓ DOWNLOAD".len - 2),
-            4...6 => try reading(screen, Theme.download, progress.download_kbps.load(.acquire), stage >= @backingInt(speedtest.Phase.download), row - 4),
+            3 => try heading(screen, Theme.download, "↓ DOWNLOAD", "↓ DOWNLOAD".len - 2, ui.unit),
+            4...6 => try reading(screen, Theme.download, progress.download_kbps.load(.acquire), stage >= @backingInt(speedtest.Phase.download), row - 4, ui.unit),
             7 => try ui.download_history.write(screen, .download),
-            9 => try heading(screen, Theme.upload, "↑ UPLOAD", "↑ UPLOAD".len - 2),
-            10...12 => try reading(screen, Theme.upload, progress.upload_kbps.load(.acquire), stage >= @backingInt(speedtest.Phase.upload), row - 10),
+            9 => try heading(screen, Theme.upload, "↑ UPLOAD", "↑ UPLOAD".len - 2, ui.unit),
+            10...12 => try reading(screen, Theme.upload, progress.upload_kbps.load(.acquire), stage >= @backingInt(speedtest.Phase.upload), row - 10, ui.unit),
             13 => try ui.upload_history.write(screen, .upload),
             else => {},
         }
@@ -414,25 +452,25 @@ const Ui = struct {
 
     /// "↓ DOWNLOAD" on the left and the unit on the right. `visible` is the
     /// title's width on screen (the arrow is three bytes but one column).
-    fn heading(screen: *Screen, theme: Theme, title: []const u8, visible: usize) Io.Writer.Error!void {
+    fn heading(screen: *Screen, theme: Theme, title: []const u8, visible: usize, unit: speedtest.Unit) Io.Writer.Error!void {
         try screen.text(theme.to, title);
-        try screen.spaces(panel_width - visible - "Mbps".len);
-        try screen.text(palette.faint, "Mbps");
+        try screen.spaces(panel_width - visible - unit.label().len);
+        try screen.text(palette.faint, unit.label());
     }
 
     /// One of the three rows of a large speed readout.
-    fn reading(screen: *Screen, theme: Theme, kbps: u64, started: bool, row: usize) Io.Writer.Error!void {
+    fn reading(screen: *Screen, theme: Theme, kbps: u64, started: bool, row: usize, unit: speedtest.Unit) Io.Writer.Error!void {
         if (!started or kbps == 0) {
             if (row == 1) try screen.text(palette.faint, "—");
             return;
         }
         var buf: [16]u8 = undefined;
-        const mbps = kbpsToMbps(kbps);
+        const speed = unit.fromMbps(kbpsToMbps(kbps));
         // Four-digit speeds drop a decimal so they still fit the panel.
-        const digits = if (mbps >= 1000)
-            std.fmt.bufPrint(&buf, "{d:.1}", .{mbps}) catch unreachable
+        const digits = if (speed >= 1000)
+            std.fmt.bufPrint(&buf, "{d:.1}", .{speed}) catch unreachable
         else
-            std.fmt.bufPrint(&buf, "{d:.2}", .{mbps}) catch unreachable;
+            std.fmt.bufPrint(&buf, "{d:.2}", .{speed}) catch unreachable;
         try screen.color(theme.to);
         try big.writeRow(screen.w, digits, row);
     }
@@ -506,8 +544,28 @@ const Gauge = struct {
 
     /// Marks on the dial, evenly spaced along the arc. The scale is
     /// non-linear so that slow and fast connections both move the needle.
-    const ticks = [_]f64{ 0, 5, 10, 50, 100, 250, 500, 750, 1000 };
-    const tick_labels = [_][]const u8{ "0", "5", "10", "50", "100", "250", "500", "750", "1000" };
+    /// Both units reach the same top speed.
+    const Scale = struct {
+        ticks: [tick_count]f64,
+        labels: [tick_count][]const u8,
+
+        const megabits: Scale = .{
+            .ticks = .{ 0, 5, 10, 50, 100, 250, 500, 750, 1000 },
+            .labels = .{ "0", "5", "10", "50", "100", "250", "500", "750", "1000" },
+        };
+        const megabytes: Scale = .{
+            .ticks = .{ 0, 1, 5, 10, 25, 50, 75, 100, 125 },
+            .labels = .{ "0", "1", "5", "10", "25", "50", "75", "100", "125" },
+        };
+
+        fn of(unit: speedtest.Unit) *const Scale {
+            return switch (unit) {
+                .megabits => &megabits,
+                .megabytes => &megabytes,
+            };
+        }
+    };
+    const tick_count = 9;
 
     /// Later tones win when several marks share a cell.
     const Tone = enum { track, tick, glow, lit, needle };
@@ -521,14 +579,16 @@ const Gauge = struct {
     text: [rows][cols]u8 = @splat(@splat(0)),
     text_tones: [rows][cols]TextTone = @splat(@splat(.label)),
 
-    /// Maps a speed in Mbps to a position along the arc, 0 to 1.
-    fn fraction(speed: f64) f64 {
-        if (speed <= 0) return 0;
+    /// Maps a speed in Mbps to a position along the arc for `unit`, 0 to 1.
+    fn fraction(mbps: f64, unit: speedtest.Unit) f64 {
+        if (mbps <= 0) return 0;
+        const speed = unit.fromMbps(mbps);
+        const ticks = &Scale.of(unit).ticks;
         for (ticks[1..], 1..) |tick, i| {
             if (speed <= tick) {
                 const below = ticks[i - 1];
                 const within = (speed - below) / (tick - below);
-                return (@as(f64, @floatFromInt(i - 1)) + within) / (ticks.len - 1);
+                return (@as(f64, @floatFromInt(i - 1)) + within) / (tick_count - 1);
             }
         }
         return 1;
@@ -588,8 +648,8 @@ const Gauge = struct {
 
     /// A short mark inside the arc at each labeled speed.
     fn drawTicks(g: *Gauge) void {
-        for (0..ticks.len) |i| {
-            const a = angle(@as(f64, @floatFromInt(i)) / (ticks.len - 1));
+        for (0..tick_count) |i| {
+            const a = angle(@as(f64, @floatFromInt(i)) / (tick_count - 1));
             var r = radius - 5.0;
             while (r <= radius - 3.0) : (r += 0.5) {
                 g.dot(center_x + r * @cos(a), center_y - r * @sin(a), .tick, 0);
@@ -622,9 +682,9 @@ const Gauge = struct {
         }
     }
 
-    fn drawLabels(g: *Gauge) void {
-        for (tick_labels, 0..) |label, i| {
-            const a = angle(@as(f64, @floatFromInt(i)) / (ticks.len - 1));
+    fn drawLabels(g: *Gauge, unit: speedtest.Unit) void {
+        for (Scale.of(unit).labels, 0..) |label, i| {
+            const a = angle(@as(f64, @floatFromInt(i)) / (tick_count - 1));
             const x = center_x + (radius - 9.0) * @cos(a);
             const y = center_y - (radius - 9.0) * @sin(a);
             const row: usize = @trunc(y / 4);
@@ -677,13 +737,16 @@ const Gauge = struct {
 
 test "gauge scale" {
     const expectApprox = std.testing.expectApproxEqAbs;
-    try expectApprox(0.0, Gauge.fraction(0), 1e-9);
-    try expectApprox(0.125, Gauge.fraction(5), 1e-9);
-    try expectApprox(0.5, Gauge.fraction(100), 1e-9);
+    try expectApprox(0.0, Gauge.fraction(0, .megabits), 1e-9);
+    try expectApprox(0.125, Gauge.fraction(5, .megabits), 1e-9);
+    try expectApprox(0.5, Gauge.fraction(100, .megabits), 1e-9);
     // Halfway between the 100 and 250 marks.
-    try expectApprox(0.5625, Gauge.fraction(175), 1e-9);
-    try expectApprox(1.0, Gauge.fraction(1000), 1e-9);
-    try expectApprox(1.0, Gauge.fraction(5000), 1e-9);
+    try expectApprox(0.5625, Gauge.fraction(175, .megabits), 1e-9);
+    try expectApprox(1.0, Gauge.fraction(1000, .megabits), 1e-9);
+    try expectApprox(1.0, Gauge.fraction(5000, .megabits), 1e-9);
+    // 40 Mbps is 5 MB/s, the third mark on that scale.
+    try expectApprox(0.25, Gauge.fraction(40, .megabytes), 1e-9);
+    try expectApprox(1.0, Gauge.fraction(1000, .megabytes), 1e-9);
 }
 
 test "history keeps the most recent samples" {
