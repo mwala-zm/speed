@@ -29,7 +29,7 @@ SPEED  internet speed test
 Network  Example Net  203.0.113.7
 Server   Telone  Harare, Zimbabwe
 
-● Measuring download speed..                   u MB/s   q quit
+● Measuring download speed..       u MB/s   h history   q quit
 ```
 
 ## Features
@@ -130,6 +130,7 @@ columns by 23 rows.
 | --- | --- |
 | `r` | Run the test again, once one has finished |
 | `u` | Switch between Mbps and MB/s |
+| `h` | Show or hide your run history |
 | `q` | Quit. The last result stays in your terminal |
 
 ### Options
@@ -146,8 +147,8 @@ columns by 23 rows.
 ### Run history
 
 Each completed test is added to a log on your computer, and compared with the
-median of your last 10 runs on the same network (ISP). `speedy --history` lists
-the latest runs, with times in UTC.
+median of your last 10 runs on the same network (ISP). To see the latest runs,
+press `h` in the interface or run `speedy --history`. Times are in UTC.
 
 The log has one JSON object per line, so it is easy to process with other
 tools. It records the time, speeds, ping, ISP and server, but not your IP

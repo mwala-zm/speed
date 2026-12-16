@@ -146,7 +146,9 @@ pub fn run(session: *Session, log: *const RunLog, truecolor: bool, unit: speedte
     }
 
     var screen: Screen = .{ .w = w, .truecolor = truecolor };
-    var ui: Ui = .{ .session = session, .log = log, .unit = unit };
+    var saved: SavedRuns = .{ .log = log, .arena_state = .init(session.gpa) };
+    defer saved.arena_state.deinit();
+    var ui: Ui = .{ .session = session, .log = log, .saved = &saved, .unit = unit };
     var last_size: Size = .{ .cols = 0, .rows = 0 };
     try session.start();
 
@@ -156,8 +158,12 @@ pub fn run(session: *Session, log: *const RunLog, truecolor: bool, unit: speedte
             // 3 is Ctrl-C, which arrives as a byte in raw mode.
             'q', 'Q', 3 => return if (ui.result) |result| .{ .result = result, .report = ui.report, .unit = ui.unit } else null,
             'u', 'U' => ui.unit = ui.unit.other(),
+            'h', 'H' => {
+                ui.show_saved = !ui.show_saved;
+                if (ui.show_saved) saved.reload();
+            },
             'r', 'R' => if (ui.outcome != .running) {
-                ui = .{ .session = session, .log = log, .unit = ui.unit };
+                ui = .{ .session = session, .log = log, .saved = &saved, .unit = ui.unit };
                 try session.start();
             },
             else => {},
@@ -184,6 +190,89 @@ pub fn run(session: *Session, log: *const RunLog, truecolor: bool, unit: speedte
         try w.flush();
         try io.sleep(frame_interval, .awake);
     }
+}
+
+/// Earlier runs from the log, as last read for the history view.
+const SavedRuns = struct {
+    log: *const RunLog,
+    arena_state: std.heap.ArenaAllocator,
+    entries: []const RunLog.Entry = &.{},
+    failed: bool = false,
+
+    /// Rows left for runs between the title, the column names and the status.
+    const max_rows = height - 6;
+
+    fn reload(s: *SavedRuns) void {
+        s.entries = &.{};
+        _ = s.arena_state.reset(.retain_capacity);
+        s.failed = false;
+        s.entries = s.log.load(s.arena_state.allocator()) catch {
+            s.failed = true;
+            return;
+        };
+    }
+
+    /// Draws the latest runs, newest last, in place of the dial. Uses every
+    /// row of the interface except the status row.
+    fn write(s: *const SavedRuns, screen: *Screen, unit: speedtest.Unit) Io.Writer.Error!void {
+        const w = screen.w;
+        const shown = s.entries[s.entries.len -| max_rows..];
+
+        try screen.begin();
+        try w.writeAll(bold);
+        try screen.text(palette.text, "HISTORY");
+        try w.writeAll(reset);
+        try screen.color(palette.faint);
+        if (shown.len > 0) try w.print("  latest {d} of {d} saved runs", .{ shown.len, s.entries.len });
+        try screen.end();
+        try screen.blank();
+
+        try screen.begin();
+        if (s.failed) {
+            try screen.text(palette.red, "Could not read the run history.");
+        } else if (shown.len == 0) {
+            try screen.text(palette.muted, "No runs saved yet.");
+        } else {
+            try screen.color(palette.muted);
+            try w.print("{s: <16}  {s: >8}  {s: >8}  {s: >7}  NETWORK", .{
+                "TIME (UTC)",                                    if (unit == .megabits) "DN Mbps" else "DN MB/s",
+                if (unit == .megabits) "UP Mbps" else "UP MB/s", "PING ms",
+            });
+        }
+        try screen.end();
+
+        for (0..max_rows) |i| {
+            if (i >= shown.len) {
+                try screen.blank();
+                continue;
+            }
+            const e = shown[i];
+            try screen.begin();
+            try screen.color(palette.muted);
+            if (e.time.len >= 16) {
+                try w.print("{s} {s}", .{ e.time[0..10], e.time[11..16] });
+            } else {
+                try w.print("{s: <16}", .{"unknown"});
+            }
+            try screen.color(Theme.download.to);
+            try w.print("  {d: >8.2}", .{unit.fromMbps(e.download_mbps)});
+            try screen.color(Theme.upload.to);
+            try w.print("  {d: >8.2}", .{unit.fromMbps(e.upload_mbps)});
+            try screen.color(palette.text);
+            try w.print("  {d: >7.1}  ", .{e.ping_ms});
+            try screen.text(palette.muted, truncate(e.isp orelse "unknown", width - 47));
+            try screen.end();
+        }
+        try screen.blank();
+        try screen.blank();
+    }
+};
+
+/// The longest prefix of `string` with at most `max` characters.
+fn truncate(string: []const u8, max: usize) []const u8 {
+    const view = std.unicode.Utf8View.init(string) catch return string[0..@min(string.len, max)];
+    var it = view.iterator();
+    return it.peek(max);
 }
 
 const History = struct {
@@ -215,6 +304,9 @@ const History = struct {
 const Ui = struct {
     session: *Session,
     log: *const RunLog,
+    saved: *SavedRuns,
+    /// Whether the history view is open in place of the dial.
+    show_saved: bool = false,
     unit: speedtest.Unit,
     frame: u64 = 0,
     /// Where the needle currently is, in Mbps. It eases toward the live
@@ -235,6 +327,7 @@ const Ui = struct {
             if (ui.session.await()) |result| {
                 ui.result = result;
                 ui.report = ui.log.record(result);
+                if (ui.show_saved) ui.saved.reload();
                 ui.outcome = .done;
             } else |err| {
                 ui.outcome = .{ .failed = err };
@@ -267,6 +360,11 @@ const Ui = struct {
             .upload => .upload,
             else => .idle,
         };
+
+        if (ui.show_saved) {
+            try ui.saved.write(screen, ui.unit);
+            return ui.statusRow(screen, theme, phase);
+        }
 
         // Title.
         try screen.begin();
@@ -370,8 +468,14 @@ const Ui = struct {
         }
         try screen.end();
 
-        // Status on the left, keys on the right. This last row has no
-        // newline: on a window exactly `height` rows tall one would scroll.
+        try ui.statusRow(screen, theme, phase);
+    }
+
+    /// Status on the left, keys on the right. This last row has no newline:
+    /// on a window exactly `height` rows tall one would scroll.
+    fn statusRow(ui: *Ui, screen: *Screen, theme: Theme, phase: speedtest.Phase) Io.Writer.Error!void {
+        const w = screen.w;
+        const running = ui.outcome == .running;
         try screen.begin();
         var used: usize = 2;
         switch (ui.outcome) {
@@ -403,11 +507,15 @@ const Ui = struct {
                 used += "Test failed".len;
             },
         }
-        const keys_len: usize = if (running) "u Mbps   q quit".len else "u Mbps   r run again   q quit".len;
+        const history_key = if (ui.show_saved) " back   " else " history   ";
+        const keys_len = "u Mbps   h".len + history_key.len + "q quit".len +
+            if (running) 0 else "r run again   ".len;
         try screen.spaces(width - used - keys_len);
         try screen.text(palette.text, "u ");
         try screen.text(palette.muted, ui.unit.other().label());
         try screen.spaces(3);
+        try screen.text(palette.text, "h");
+        try screen.text(palette.muted, history_key);
         if (!running) {
             try screen.text(palette.text, "r");
             try screen.text(palette.muted, " run again   ");
@@ -755,6 +863,11 @@ test "history keeps the most recent samples" {
     try std.testing.expectEqual(panel_width, history.len);
     try std.testing.expectEqual(16.0, history.samples[0]);
     try std.testing.expectEqual(39.0, history.samples[panel_width - 1]);
+}
+
+test "truncate keeps whole characters" {
+    try std.testing.expectEqualStrings("Téléc", truncate("Télécom", 5));
+    try std.testing.expectEqualStrings("Net", truncate("Net", 5));
 }
 
 test "big numerals" {
